@@ -57,6 +57,8 @@ curl -fsSL https://raw.githubusercontent.com/chrimast/waf-panel/main/uninstall.s
 
 Agent 需要能被 Cloudflare Worker 访问。请填公网 `http://公网IP:10087`，不要填 localhost 或内网地址。封禁按节点执行，A 机封的 IP 不会自动出现在 B 机。
 
+VPSTool 的「历史日志」通过 CF-Monitor 的 `GET /api/wafpanel/nodes/{id}/logs_history` 请求此 Agent 的 `GET /agent/api/logs_history`。Agent 使用同一 Bearer Token 鉴权。接口接受 `page`（默认 1）和 `limit`（默认 20，最大 100），按 IP 汇总主机留存的日志，只返回 IP、事件数、规则和主机时间范围。请求不会触发临时封禁清理，定时清理仍每 30 秒运行。旧版 Agent 需要更新才能使用此功能。
+
 ## Docker Compose
 
 已经熟悉 Compose 时可以用。需要自己填 OpenResty 容器名。
@@ -79,6 +81,13 @@ docker ps --format '{{.Names}}' | grep -i openresty
 
 ```bash
 docker compose up -d --build
+```
+
+## 本地测试
+
+```bash
+python -m pip install -r requirements.txt httpx
+python -m unittest discover -s tests
 ```
 
 ## License

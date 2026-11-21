@@ -2,8 +2,10 @@
 1Panel WAF Agent - FastAPI
 零侵入: 直接读写 WAF 配置文件 + SQLite 日志，不修改 1Panel
 """
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, Query
 from fastapi.responses import JSONResponse
+from contextlib import closing
+from pathlib import Path
 import asyncio, os, sqlite3, json, subprocess, time
 
 from config import *
@@ -194,6 +196,44 @@ def _aggregate_attack_logs(rows):
 
 
 # ── API: 攻击日志 ─────────────────────────────────
+@app.get("/api/logs_history")
+def logs_history(page: int = Query(1, ge=1), limit: int = Query(20, ge=1, le=100)):
+    # The startup task owns periodic expiration. History reads only these three databases.
+    root = Path(WAF_DB).resolve()
+    try:
+        with closing(sqlite3.connect((root / "attack_logs.db").as_uri() + "?mode=ro", uri=True)) as db:
+            configure_sqlite(db)
+            db.execute("ATTACH DATABASE ? AS ip", ((root / "ips.db").as_uri() + "?mode=ro",))
+            db.execute("ATTACH DATABASE ? AS ru", ((root / "rules.db").as_uri() + "?mode=ro",))
+            db.execute("PRAGMA query_only = ON")
+            db.execute("BEGIN")  # Count and page read the same snapshot.
+            total = db.execute("""
+                SELECT COUNT(*) FROM (
+                    SELECT i.value FROM attack_logs a LEFT JOIN ip.ips i ON i.id = a.ip_id
+                    GROUP BY i.value
+                )
+            """).fetchone()[0]
+            pages = max(1, (total + limit - 1) // limit)
+            page = min(page, pages)
+            rows = db.execute("""
+                SELECT i.value AS ip, COUNT(*) AS count, GROUP_CONCAT(r.value) AS rule,
+                       MIN(a.localtime) AS first_seen, MAX(a.localtime) AS last_seen
+                FROM attack_logs a
+                LEFT JOIN ip.ips i ON i.id = a.ip_id
+                LEFT JOIN ru.rules r ON r.id = a.rule_id
+                GROUP BY i.value
+                ORDER BY COUNT(*) DESC, i.value COLLATE BINARY ASC
+                LIMIT ? OFFSET ?
+            """, (limit, (page - 1) * limit)).fetchall()
+    except sqlite3.Error:
+        return JSONResponse({"error": True, "message": "Unable to read WAF log history"}, 500)
+    data = [dict(row) for row in rows]
+    for row in data:
+        rules = (part.strip() for part in (row["rule"] or "").split(","))
+        row["rule"] = ", ".join(sorted({part for part in rules if part}))
+    return {"total": total, "page": page, "limit": limit, "pages": pages, "data": data}
+
+
 @app.get("/api/logs")
 async def logs(page: int = 1, limit: int = 20, search: str = ""):
     try:
