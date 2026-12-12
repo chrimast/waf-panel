@@ -120,3 +120,10 @@ class InstallerContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VersionFileTests(unittest.TestCase):
+    def test_version_file_is_a_semantic_version(self):
+        import re
+        text = (PROJECT_DIR / "VERSION").read_text().strip()
+        self.assertRegex(text, r"^\d+\.\d+\.\d+$")
