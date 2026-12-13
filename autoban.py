@@ -265,12 +265,7 @@ def test_filter_definition(item, sample):
     with tempfile.NamedTemporaryFile("w", suffix=".conf", encoding="utf-8") as definition:
         definition.write("[Definition]\nfailregex = " + item["failregex"] + "\nignoreregex = " + item["ignoreregex"] + "\n")
         definition.flush()
-        result = subprocess.run(
-            ["fail2ban-regex", "-", definition.name],
-            input=sample,
-            capture_output=True,
-            text=True,
-        )
+        result = _run_fail2ban(["fail2ban-regex", "-", definition.name], input=sample)
     output = (result.stdout + result.stderr).strip()
     match = re.search(r"total number of match is\s+(\d+)", output, re.I)
     hosts = sorted(set(re.findall(r"(?<![\w:])(?:\d{1,3}\.){3}\d{1,3}(?![\w:])", output)))
@@ -578,22 +573,37 @@ def ensure_waf_blacklist_script():
     os.chmod(WAF_BLACKLIST_SCRIPT, 0o755)
 
 
+class _NotInstalled:
+    returncode = 127
+    stdout = ""
+
+    def __init__(self, name):
+        self.stderr = f"未安装 fail2ban（找不到 {name}），请先安装：apt install fail2ban"
+
+
+def _run_fail2ban(cmd, **kwargs):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, **kwargs)
+    except FileNotFoundError:
+        return _NotInstalled(cmd[0])
+
+
 def _fail2ban_command(args):
-    return subprocess.run(["fail2ban-client", *args], capture_output=True, text=True)
+    return _run_fail2ban(["fail2ban-client", *args])
 
 
 def restart_fail2ban():
     if os.environ.get("WAF_PANEL_DOCKER") == "1":
         out = _fail2ban_command(["reload"])
     else:
-        out = subprocess.run(["systemctl", "restart", "fail2ban"], capture_output=True, text=True)
+        out = _run_fail2ban(["systemctl", "restart", "fail2ban"])
     return {"ok": out.returncode == 0, "output": (out.stdout + out.stderr).strip()}
 
 
 def fail2ban_status(jail_name=None):
     cmd = ["fail2ban-client", "status"] + ([jail_name] if jail_name else [])
-    out = subprocess.run(cmd, capture_output=True, text=True)
-    return {"ok": out.returncode == 0, "output": (out.stdout + out.stderr).strip()}
+    out = _run_fail2ban(cmd)
+    return {"ok": out.returncode == 0, "installed": not isinstance(out, _NotInstalled), "output": (out.stdout + out.stderr).strip()}
 
 
 def fail2ban_jail_status(jail_name):
