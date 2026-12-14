@@ -73,7 +73,7 @@ async def agent_health():
 
 @app.get("/")
 async def index():
-    return {"ok": True, "role": "agent", "message": "WAF Agent 仅提供 /agent 接口，总控在 CF-Monitor"}
+    return {"ok": True, "role": "agent"}
 
 # ── API: 仪表盘 ───────────────────────────────────
 @app.get("/api/dashboard")

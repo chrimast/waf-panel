@@ -38,6 +38,21 @@ class AgentOnlyContractTests(unittest.TestCase):
         self.assertNotIn("get_node", self.main)
         self.assertNotIn("forward_agent_request", self.main)
 
+    def test_anonymous_root_does_not_name_the_product_or_the_console(self):
+        from fastapi.testclient import TestClient
+        import main as agent_main
+
+        client = TestClient(agent_main.app)
+        response = client.get("/")
+        body = response.text.lower()
+        self.assertEqual(response.status_code, 200)
+        for word in ("cf-monitor", "cf monitor", "总控", "waf", "console", "panel"):
+            self.assertNotIn(word, body)
+        self.assertNotIn("message", response.json())
+        self.assertEqual(client.get("/docs").status_code, 404)
+        self.assertEqual(client.get("/openapi.json").status_code, 404)
+        self.assertEqual(client.get("/agent/health").status_code, 401)
+
     def test_readme_is_agent_only(self):
         self.assertIn("--role agent", self.readme)
         self.assertIn("curl -fsSL https://raw.githubusercontent.com/chrimast/waf-panel/main/uninstall.sh | sudo bash", self.readme)
